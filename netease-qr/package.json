@@ -1,0 +1,1 @@
+{"name":"gmp-netease-qr","private":true,"version":"0.1.0","engines":{"node":">=22"},"scripts":{"start":"node login.cjs"},"dependencies":{"@neteasecloudmusicapienhanced/api":"4.42.0"}}

@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>网易云音乐 · 扫码登录</title>
+  <style nonce="__CSP_NONCE__">
+    :root { color-scheme: dark; font: 16px/1.6 system-ui, sans-serif; color: #f1f0ee; background: #161416; }
+    body { margin: 0; padding: clamp(1rem, 6vw, 4rem) 1rem; }
+    main { box-sizing: border-box; max-width: 34rem; margin: auto; padding: clamp(1.25rem, 5vw, 2.5rem); background: #211d21; border: 1px solid #453b43; border-radius: 1rem; }
+    .eyebrow { color: #ffa8b3; letter-spacing: .18em; font-size: .8rem; margin: 0; }
+    h1 { font-size: clamp(1.55rem, 6vw, 2.1rem); margin: .35rem 0; line-height: 1.3; }
+    h2 { font-size: 1.15rem; }
+    h3 { font-size: 1rem; margin: 1.2rem 0 .5rem; }
+    .hint { color: #d4c8cf; margin: .65rem 0 1.4rem; }
+    button { font: inherit; font-weight: 650; color: #251218; background: #ff9eac; border: 0; border-radius: .5rem; padding: .55rem 1rem; cursor: pointer; }
+    button:disabled { opacity: .65; cursor: wait; }
+    button:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+    #status { margin: 1rem 0 0; }
+    #qr-panel { box-sizing: border-box; width: fit-content; max-width: 100%; margin: 1.1rem auto 0; padding: 16px; background: #fff; }
+    #qr { display: block; width: 256px; max-width: 100%; height: auto; image-rendering: pixelated; }
+    #results, #preview { border-top: 1px solid #453b43; margin-top: 1.25rem; }
+    #sharing { border: 0; padding: 0; margin: 0; min-width: 0; }
+    #allowed-playlists { display: grid; gap: .35rem; max-height: 16rem; overflow-y: auto; padding: .2rem; }
+    .choice { display: flex; align-items: baseline; gap: .6rem; padding: .4rem .6rem; background: #2e272d; border-radius: .35rem; overflow-wrap: anywhere; cursor: pointer; }
+    .choice input { accent-color: #ff9eac; flex: none; }
+    .actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: .7rem; }
+    .secondary { color: inherit; background: #3e323a; }
+    #sharing-status { color: #d4c8cf; margin: .55rem 0 0; min-height: 1.6em; }
+    .picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .65rem; margin: .9rem 0; }
+    label { display: grid; gap: .3rem; min-width: 0; }
+    select { width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: #2e272d; border: 1px solid #6f5b67; border-radius: .5rem; padding: .5rem; }
+    audio { width: 100%; margin-top: .45rem; }
+    #media-status { color: #d4c8cf; overflow-wrap: anywhere; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">本机管理</p>
+    <h1>网易云音乐扫码登录</h1>
+    <p class="hint">用网易云音乐 App 扫描二维码，并在手机上确认登录。</p>
+    <button id="generate" type="button">生成二维码</button>
+    <p id="status" role="status">尚未生成二维码。</p>
+    <figure id="qr-panel" hidden><img id="qr" alt="网易云音乐登录二维码"></figure>
+    <section id="results" hidden aria-labelledby="results-title">
+      <h2 id="results-title">账号歌单</h2>
+      <p id="empty" hidden>没有可显示的歌单。</p>
+      <h3 id="sharing-title">游戏可用歌单</h3>
+      <p class="hint">只有勾选并保存的歌单会出现在游戏里。刷新会重新读取网易云，并恢复为上次保存的勾选。</p>
+      <fieldset id="sharing" aria-labelledby="sharing-title">
+        <div id="allowed-playlists"></div>
+        <div class="actions">
+          <button id="save-selection" type="button">保存选择</button>
+          <button id="refresh" class="secondary" type="button">刷新歌单</button>
+        </div>
+      </fieldset>
+      <p id="sharing-status" role="status"></p>
+      <div id="preview">
+        <h3>网页试听</h3>
+        <div id="playlist-picker" class="picker" hidden>
+          <label>歌单<select id="playlists"></select></label>
+          <button id="load-tracks" type="button">读取歌曲</button>
+        </div>
+        <div id="track-picker" class="picker" hidden>
+          <label>歌曲<select id="tracks"></select></label>
+          <button id="play" type="button">播放</button>
+        </div>
+        <p id="media-status" role="status"></p>
+        <audio id="audio" controls preload="none" hidden></audio>
+      </div>
+    </section>
+    <noscript>请启用 JavaScript 后再使用扫码登录。</noscript>
+  </main>
+  <script nonce="__CSP_NONCE__">
+    'use strict';
+    const button = document.getElementById('generate');
+    const status = document.getElementById('status');
+    const panel = document.getElementById('qr-panel');
+    const qr = document.getElementById('qr');
+    const results = document.getElementById('results');
+    const empty = document.getElementById('empty');
+    const sharing = document.getElementById('sharing');
+    const allowedPlaylists = document.getElementById('allowed-playlists');
+    const save = document.getElementById('save-selection');
+    const refresh = document.getElementById('refresh');
+    const sharingStatus = document.getElementById('sharing-status');
+    const preview = document.getElementById('preview');
+    const playlistPicker = document.getElementById('playlist-picker');
+    const trackPicker = document.getElementById('track-picker');
+    const playlists = document.getElementById('playlists');
+    const tracks = document.getElementById('tracks');
+    const load = document.getElementById('load-tracks');
+    const play = document.getElementById('play');
+    const mediaStatus = document.getElementById('media-status');
+    const audio = document.getElementById('audio');
+    const storageKey = 'netease-qr.attempt';
+    let version = 0;
+    let timer;
+    let inFlight;
+    let activeAttempt;
+
+    function storeAttempt(attempt) {
+      try {
+        if (attempt) sessionStorage.setItem(storageKey, attempt);
+        else sessionStorage.removeItem(storageKey);
+      } catch { /* Login also works when session storage is disabled. */ }
+    }
+
+    function restoreAttempt() {
+      try { return sessionStorage.getItem(storageKey); } catch { return null; }
+    }
+
+    function clearAudio() {
+      audio.hidden = true;
+      if (!audio.hasAttribute('src')) return;
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
+
+    function clearTracks() {
+      clearAudio();
+      tracks.replaceChildren();
+      trackPicker.hidden = true;
+      mediaStatus.textContent = '';
+    }
+
+    function clearResults() {
+      activeAttempt = undefined;
+      results.hidden = true;
+      playlists.replaceChildren();
+      allowedPlaylists.replaceChildren();
+      sharingStatus.textContent = '';
+      clearTracks();
+    }
+
+    function fillSelect(select, items, label) {
+      select.replaceChildren();
+      for (const item of items) {
+        const option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = label(item);
+        select.append(option);
+      }
+    }
+
+    function showCatalog(data) {
+      const previous = playlists.value;
+      const allowed = new Set(data.allowedPlaylistIds);
+      allowedPlaylists.replaceChildren();
+      for (const { id, name } of data.playlists) {
+        const label = document.createElement('label');
+        label.className = 'choice';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = id;
+        input.checked = allowed.has(id);
+        const text = document.createElement('span');
+        text.textContent = name;
+        label.append(input, text);
+        allowedPlaylists.append(label);
+      }
+      fillSelect(playlists, data.playlists, (item) => item.name);
+      if (data.playlists.some(({ id }) => id === previous)) playlists.value = previous;
+      empty.hidden = data.playlists.length !== 0;
+      preview.hidden = !empty.hidden;
+      playlistPicker.hidden = !empty.hidden;
+    }
+
+    function clearQr() {
+      panel.hidden = true;
+      qr.removeAttribute('src');
+    }
+
+    async function post(path, headers, payload) {
+      const body = payload === undefined ? undefined : JSON.stringify(payload);
+      if (body !== undefined) headers = { ...headers, 'Content-Type': 'application/json' };
+      const response = await fetch(path, { method: 'POST', mode: 'same-origin', cache: 'no-store', headers, body });
+      if (!response.ok) throw Object.assign(new Error(), { status: response.status });
+      return { data: await response.json(), attempt: response.headers.get('X-QR-Attempt') };
+    }
+
+    async function beginLogin() {
+      for (let retry = 0; ; retry++) {
+        try {
+          return await post('/begin');
+        } catch (error) {
+          if (retry === 2 || ![409, 502, 503, 504].includes(error.status)) throw error;
+          status.textContent = '正在重试生成二维码…';
+          await new Promise(resolve => setTimeout(resolve, 800 * (retry + 1)));
+        }
+      }
+    }
+
+    function schedule(current, attempt) {
+      timer = setTimeout(() => {
+        if (current === version) inFlight = check(current, attempt);
+      }, 2000);
+    }
+
+    async function check(current, attempt) {
+      try {
+        const { data } = await post('/check', { 'X-QR-Attempt': attempt });
+        if (current !== version) return;
+        switch (data.state) {
+          case 'waiting':
+            status.textContent = panel.hidden ? '等待扫码。若二维码已关闭，请重新生成。' : '等待扫码。';
+            schedule(current, attempt);
+            break;
+          case 'scanned':
+            status.textContent = '已扫码，请在手机上确认。';
+            schedule(current, attempt);
+            break;
+          case 'expired':
+            clearQr();
+            clearResults();
+            storeAttempt();
+            status.textContent = '本次登录已失效，请重新生成二维码。';
+            break;
+          case 'authorized':
+            clearQr();
+            status.textContent = '__AUTHORIZED_HINT__';
+            showCatalog(data);
+            activeAttempt = attempt;
+            results.hidden = false;
+            break;
+          default:
+            throw new Error();
+        }
+      } catch (error) {
+        if (current !== version) return;
+        if (error.status === 409) {
+          schedule(current, attempt);
+          return;
+        }
+        clearQr();
+        status.textContent = '暂时无法查询登录状态，请重新生成二维码。';
+      } finally {
+        inFlight = undefined;
+      }
+    }
+
+    button.addEventListener('click', async () => {
+      const current = ++version;
+      clearTimeout(timer);
+      clearQr();
+      clearResults();
+      storeAttempt();
+      button.disabled = true;
+      status.textContent = '正在生成二维码…';
+      try {
+        // Wait for a previous poll to settle without letting it update the page.
+        await inFlight;
+        const { data, attempt } = await beginLogin();
+        if (current !== version) return;
+        if (!attempt) throw new Error();
+        storeAttempt(attempt);
+        qr.src = data.image;
+        panel.hidden = false;
+        status.textContent = '等待扫码。';
+        schedule(current, attempt);
+      } catch (error) {
+        if (current === version) {
+          if (error.status === 403) status.textContent = '请直接打开本机网易云管理页后重试。';
+          else if (error.status === 409) status.textContent = '上一个请求仍在处理，请稍后重新生成二维码。';
+          else if (error.status === 502) status.textContent = '本机服务暂未取得网易云二维码，请重新生成。';
+          else status.textContent = '未能生成二维码，请确认本机服务已启动并重试。';
+        }
+      } finally {
+        if (current === version) {
+          button.textContent = '重新生成二维码';
+          button.disabled = false;
+        }
+      }
+    });
+
+    function setControlsBusy(busy) {
+      for (const control of [button, sharing, playlists, tracks, load, play]) control.disabled = busy;
+    }
+
+    function expireLogin() {
+      clearResults();
+      storeAttempt();
+      status.textContent = '本次登录已失效，请重新生成二维码。';
+    }
+
+    async function manageCatalog(saving) {
+      if (!activeAttempt) return;
+      const headers = { 'X-QR-Attempt': activeAttempt };
+      const playlistIds = saving ? Array.from(allowedPlaylists.querySelectorAll('input:checked'), ({ value }) => value) : undefined;
+      const previous = playlists.value;
+      const reloadTracks = !saving && !trackPicker.hidden;
+      sharingStatus.textContent = saving ? '正在保存…' : '正在刷新…';
+      setControlsBusy(true);
+      try {
+        const { data } = await post(saving ? '/selection' : '/refresh', headers, saving ? { playlistIds } : undefined);
+        showCatalog(data);
+        if (!saving || playlists.value !== previous) clearTracks();
+        sharingStatus.textContent = saving ? `已保存。游戏可用歌单：${data.allowedPlaylistIds.length} 个。` : '已刷新歌单。';
+        if (reloadTracks && playlists.value === previous) {
+          mediaStatus.textContent = '正在读取歌曲…';
+          try {
+            const { data: currentTracks } = await post('/tracks', { ...headers, 'X-Playlist-Id': previous });
+            showTracks(currentTracks);
+          } catch (error) {
+            if (error.status === 403) expireLogin();
+            else mediaStatus.textContent = '暂时无法刷新歌曲，请点击「读取歌曲」重试。';
+          }
+        }
+      } catch (error) {
+        if (error.status === 403) expireLogin();
+        else if (error.status === 409) sharingStatus.textContent = '上一项操作仍在进行，请稍后重试。';
+        else if (error.status === 400) sharingStatus.textContent = '歌单已变化，请刷新后重新选择。';
+        else sharingStatus.textContent = saving ? '暂时无法保存，请重试。' : '暂时无法刷新，请重试。';
+      } finally {
+        setControlsBusy(false);
+      }
+    }
+
+    save.addEventListener('click', () => void manageCatalog(true));
+    refresh.addEventListener('click', () => void manageCatalog(false));
+
+    async function requestMedia(path, action, failure, trackId) {
+      if (!activeAttempt || !playlists.value) return;
+      const headers = { 'X-QR-Attempt': activeAttempt, 'X-Playlist-Id': encodeURIComponent(playlists.value) };
+      if (trackId !== undefined) headers['X-Track-Id'] = encodeURIComponent(trackId);
+      setControlsBusy(true);
+      try {
+        const { data } = await post(path, headers);
+        action(data);
+      } catch (error) {
+        if (error.status === 403) {
+          expireLogin();
+        } else {
+          mediaStatus.textContent = failure;
+        }
+      } finally {
+        setControlsBusy(false);
+      }
+    }
+
+    playlists.addEventListener('change', clearTracks);
+    tracks.addEventListener('change', () => {
+      clearAudio();
+      mediaStatus.textContent = '';
+    });
+    function showTracks({ tracks: items }) {
+      fillSelect(tracks, items, ({ name, artist }) => artist ? `${name} · ${artist}` : name);
+      trackPicker.hidden = items.length === 0;
+      mediaStatus.textContent = items.length ? '请选择歌曲。' : '此歌单没有可显示的歌曲。';
+    }
+
+    load.addEventListener('click', () => {
+      clearTracks();
+      mediaStatus.textContent = '正在读取歌曲…';
+      void requestMedia('/tracks', showTracks, '暂时无法读取歌曲，请重试。');
+    });
+    play.addEventListener('click', () => {
+      if (!tracks.value) return;
+      clearAudio();
+      mediaStatus.textContent = '正在准备播放…';
+      void requestMedia('/play', ({ url }) => {
+        audio.hidden = false;
+        audio.src = url;
+        audio.play().catch((error) => {
+          if (audio.hidden || error.name === 'AbortError') return;
+          if (error.name === 'NotAllowedError') mediaStatus.textContent = '请点击下方播放器的播放键。';
+          else mediaStatus.textContent = '无法播放，请重新选择或重试。';
+        });
+      }, '此歌曲暂时无法播放，请重试。', tracks.value);
+    });
+    audio.addEventListener('playing', () => {
+      if (!audio.hidden) mediaStatus.textContent = '正在播放。';
+    });
+    audio.addEventListener('pause', () => {
+      if (!audio.hidden && audio.paused && !audio.ended) mediaStatus.textContent = '已暂停。';
+    });
+    audio.addEventListener('ended', () => {
+      if (!audio.hidden) mediaStatus.textContent = '播放结束。';
+    });
+    audio.addEventListener('error', () => {
+      if (!audio.hidden && audio.error) mediaStatus.textContent = '音频无法加载，请重新播放。';
+    });
+
+    const restored = restoreAttempt();
+    if (restored) {
+      button.textContent = '重新生成二维码';
+      status.textContent = '正在恢复本次登录…';
+      inFlight = check(version, restored);
+    }
+  </script>
+</body>
+</html>
